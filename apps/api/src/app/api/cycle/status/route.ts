@@ -37,6 +37,7 @@ export async function GET() {
   return NextResponse.json({
     ...status,
     cycleLength,
+    periodLength,
     cycleStats: { ...stats, required: MIN_CYCLE_SAMPLES, estimated },
     cycleRegularity: dbUser?.cycleRegularity ?? null,
     usesHormonalContraceptive: isHormonalContraceptive(dbUser?.contraceptive),

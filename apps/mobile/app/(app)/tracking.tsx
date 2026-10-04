@@ -396,6 +396,7 @@ export default function TrackingScreen() {
   const toast = useToast();
   const [cycles, setCycles] = useState<Cycle[]>([]);
   const [periodLength, setPeriodLength] = useState(DEFAULT_PERIOD_LENGTH);
+  const [calendarCycleLength, setCalendarCycleLength] = useState(28);
   const [cycleToDelete, setCycleToDelete] = useState<Cycle | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -407,14 +408,16 @@ export default function TrackingScreen() {
   const [error, setError] = useState("");
 
   const load = useCallback(async () => {
-    const [res, settingsRes] = await Promise.all([
+    // Usa a duração e a menstruação que o backend calculou para a Home, para as duas telas nunca divergirem.
+    const [res, statusRes] = await Promise.all([
       apiFetch("/api/cycle"),
-      apiFetch("/api/settings"),
+      apiFetch("/api/cycle/status"),
     ]);
     if (res.ok) setCycles(await res.json());
-    if (settingsRes.ok) {
-      const settings = await settingsRes.json();
-      setPeriodLength(settings.periodLength ?? DEFAULT_PERIOD_LENGTH);
+    if (statusRes.ok) {
+      const status = await statusRes.json();
+      setCalendarCycleLength(status.cycleLength);
+      setPeriodLength(status.periodLength ?? DEFAULT_PERIOD_LENGTH);
     }
     setLoading(false);
   }, []);
@@ -479,7 +482,6 @@ export default function TrackingScreen() {
   }
 
   const avgCycleLength = cycleLengthStats(cycles.map((c) => c.startDate)).average;
-  const calendarCycleLength = avgCycleLength ?? cycles[0]?.cycleLength ?? 28;
 
   async function handleRegister() {
     setError("");
