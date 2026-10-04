@@ -17,7 +17,7 @@ import {
 import { apiFetch } from "@/lib/api";
 import { getExerciseRemindersEnabled } from "@/lib/notification-prefs";
 import { scheduleExerciseReminders } from "@/lib/notifications";
-import { resetHormonalNote } from "@/lib/hints";
+import { resetHint } from "@/lib/hints";
 import { PressableScale } from "@/components/PressableScale";
 import { OptionChips, type ChipOption } from "@/components/OptionChips";
 import { NumberQuestion } from "@/components/onboarding/steps";
@@ -134,7 +134,7 @@ export default function ProfileScreen() {
       return;
     }
 
-    if (contraceptive !== savedContraceptive) await resetHormonalNote();
+    if (contraceptive !== savedContraceptive) await resetHint("hormonalNote");
 
     // Horário e duração da menstruação mudam os lembretes já agendados.
     if (await getExerciseRemindersEnabled()) await scheduleExerciseReminders();

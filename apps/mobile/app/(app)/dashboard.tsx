@@ -21,7 +21,7 @@ import { CycleStatus, CyclePhase } from "@cycla/core";
 import { PressableScale } from "@/components/PressableScale";
 import { useToast } from "@/components/Toast";
 import { PeriodDatePicker } from "@/components/PeriodDatePicker";
-import { isHormonalNoteDismissed, dismissHormonalNote } from "@/lib/hints";
+import { isHintDismissed, dismissHint } from "@/lib/hints";
 
 const PHASE_IMAGES: Record<CyclePhase, ReturnType<typeof require>> = {
   menstrual: require("../../assets/phases/fase-menstrual.png"),
@@ -130,7 +130,7 @@ export default function DashboardScreen() {
     }
 
     if (cycleRes.ok) setStatus(await cycleRes.json());
-    setHormonalNoteDismissed(await isHormonalNoteDismissed());
+    setHormonalNoteDismissed(await isHintDismissed("hormonalNote"));
     if (logRes.ok) {
       const data = await logRes.json();
       if (data) {
@@ -315,7 +315,7 @@ export default function DashboardScreen() {
                 </View>
                 <PressableScale
                   onPress={async () => {
-                    await dismissHormonalNote();
+                    await dismissHint("hormonalNote");
                     setHormonalNoteDismissed(true);
                     setHormonalNoteOpen(false);
                   }}

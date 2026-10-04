@@ -1,15 +1,20 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
-const HORMONAL_NOTE_KEY = "@cycla:hormonal-note-dismissed";
+const HINT_KEYS = {
+  hormonalNote: "@cycla:hormonal-note-dismissed",
+  cycleEstimateNote: "@cycla:cycle-estimate-note-dismissed",
+} as const;
 
-export async function isHormonalNoteDismissed(): Promise<boolean> {
-  return (await AsyncStorage.getItem(HORMONAL_NOTE_KEY)) === "1";
+export type Hint = keyof typeof HINT_KEYS;
+
+export async function isHintDismissed(hint: Hint): Promise<boolean> {
+  return (await AsyncStorage.getItem(HINT_KEYS[hint])) === "1";
 }
 
-export async function dismissHormonalNote() {
-  await AsyncStorage.setItem(HORMONAL_NOTE_KEY, "1");
+export async function dismissHint(hint: Hint) {
+  await AsyncStorage.setItem(HINT_KEYS[hint], "1");
 }
 
-export async function resetHormonalNote() {
-  await AsyncStorage.removeItem(HORMONAL_NOTE_KEY);
+export async function resetHint(hint: Hint) {
+  await AsyncStorage.removeItem(HINT_KEYS[hint]);
 }
