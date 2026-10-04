@@ -13,6 +13,7 @@ import { getUser } from "@/src/lib/get-user";
 const userSelect = {
   name: true,
   email: true,
+  cycleLength: true,
   periodLength: true,
   cycleRegularity: true,
   contraceptive: true,
@@ -35,6 +36,7 @@ export async function GET() {
 
 const patchSchema = z.object({
   name: z.string().min(1).optional(),
+  cycleLength: z.number().int().min(21).max(45).optional(),
   periodLength: z.number().int().min(MIN_PERIOD_LENGTH).max(MAX_PERIOD_LENGTH).nullable().optional(),
   cycleRegularity: z.enum(CYCLE_REGULARITIES).nullable().optional(),
   contraceptive: z.enum(CONTRACEPTIVES).nullable().optional(),

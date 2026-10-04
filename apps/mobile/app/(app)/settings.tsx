@@ -19,6 +19,9 @@ import {
   Repeat,
   ChevronRight,
   UserCog,
+  Info,
+  Pencil,
+  X,
   Bell,
  } from "lucide-react-native";
 import Animated, { FadeInDown } from "react-native-reanimated";
@@ -27,6 +30,7 @@ import { useAuth } from "@/context/AuthContext";
 import { useRouter, useFocusEffect } from "expo-router";
 import { PressableScale } from "@/components/PressableScale";
 import { useToast } from "@/components/Toast";
+import { isHintDismissed, dismissHint } from "@/lib/hints";
 import {
   getExerciseRemindersEnabled,
   setExerciseRemindersEnabled,
@@ -40,7 +44,7 @@ import {
   disablePeriodReminders,
 } from "@/lib/notifications";
 
-type UserData = { name: string; email: string };
+type UserData = { name: string; email: string; cycleLength: number };
 
 type CycleStats = {
   samples: number;
@@ -67,6 +71,11 @@ export default function SettingsScreen() {
   }, []);
 
   const [cycleStats, setCycleStats] = useState<CycleStats | null>(null);
+  const [cycleLength, setCycleLength] = useState("28");
+  const [editingCycle, setEditingCycle] = useState(false);
+  const [savingCycle, setSavingCycle] = useState(false);
+  const [estimateNoteDismissed, setEstimateNoteDismissed] = useState(false);
+  const [estimateNoteOpen, setEstimateNoteOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -82,7 +91,8 @@ export default function SettingsScreen() {
     }, [])
   );
 
-  const showWarning = (cycleStats?.average ?? 0) > 35;
+  const isEstimate = cycleStats?.average == null;
+  const showWarning = (cycleStats?.average ?? parseInt(cycleLength, 10)) > 35;
 
   useEffect(() => {
     async function load() {
@@ -95,12 +105,15 @@ export default function SettingsScreen() {
         const user: UserData = await settingsRes.json();
         setData(user);
         setName(user.name);
+        setCycleLength(String(user.cycleLength));
       }
 
       if (statusRes.ok) {
         const status = await statusRes.json();
         setCycleStats(status.cycleStats);
       }
+
+      setEstimateNoteDismissed(await isHintDismissed("cycleEstimateNote"));
 
       setLoading(false);
     }
@@ -109,7 +122,7 @@ export default function SettingsScreen() {
 
   async function handleSave() {
     if (!name.trim()) {
-      toast.error("Informe seu nome");
+      toast.error("Informe seu nome.");
       return;
     }
 
@@ -121,12 +134,41 @@ export default function SettingsScreen() {
     if (res.ok) {
       setData((prev) => (prev ? { ...prev, name } : prev));
       setSaved(true);
-      toast.success("Alterações salvas");
+      toast.success("Alterações salvas.");
       setTimeout(() => setSaved(false), 2500);
     } else {
       toast.error("Não foi possível salvar. Tente novamente.");
     }
     setSaving(false);
+  }
+
+  function cancelCycleEdit() {
+    setCycleLength(String(data?.cycleLength ?? 28));
+    setEditingCycle(false);
+  }
+
+  async function saveCycleLength() {
+    const length = parseInt(cycleLength, 10);
+    if (isNaN(length) || length < 21 || length > 45) {
+      toast.error("A duração do ciclo deve ficar entre 21 e 45 dias.");
+      return;
+    }
+
+    setSavingCycle(true);
+    const res = await apiFetch("/api/settings", {
+      method: "PATCH",
+      body: JSON.stringify({ cycleLength: length }),
+    });
+    setSavingCycle(false);
+
+    if (!res.ok) {
+      toast.error("Não foi possível salvar. Tente novamente.");
+      return;
+    }
+    setData((prev) => (prev ? { ...prev, cycleLength: length } : prev));
+    setCycleStats((prev) => (prev ? { ...prev, estimated: length } : prev));
+    setEditingCycle(false);
+    toast.success("Duração atualizada.");
   }
 
   function reportScheduleFailure(reason: "permission" | "no-cycle" | "error") {
@@ -262,7 +304,14 @@ export default function SettingsScreen() {
           </View>
 
           <View className="gap-1.5">
-            <Text className="text-base font-medium text-foreground">Duração do ciclo</Text>
+            <View className="flex-row items-center gap-2">
+              <Text className="text-base font-medium text-foreground">Duração do ciclo</Text>
+              {isEstimate && estimateNoteDismissed && (
+                <PressableScale onPress={() => setEstimateNoteOpen((open) => !open)} hitSlop={10}>
+                  <Info size={16} color="#9CA3AF" />
+                </PressableScale>
+              )}
+            </View>
 
             {cycleStats?.average != null ? (
               <>
@@ -281,12 +330,44 @@ export default function SettingsScreen() {
               </>
             ) : (
               <>
-                <Text
-                  className="text-2xl font-bold text-foreground"
-                  style={{ fontVariant: ["tabular-nums"] }}
-                >
-                  {cycleStats?.estimated ?? 28} dias
-                </Text>
+                {editingCycle ? (
+                  <View className="flex-row items-center gap-3">
+                    <TextInput
+                      className="bg-surface border border-border rounded-xl text-foreground w-16"
+                      style={{ height: 40, paddingHorizontal: 8, fontSize: 16, textAlign: "center" }}
+                      value={cycleLength}
+                      onChangeText={(t) => setCycleLength(t.replace(/[^0-9]/g, ""))}
+                      keyboardType="number-pad"
+                      maxLength={2}
+                      autoFocus
+                    />
+                    <Text className="text-base text-muted">dias</Text>
+                    <PressableScale
+                      onPress={saveCycleLength}
+                      disabled={savingCycle}
+                      haptic
+                      className="bg-primary rounded-lg px-3 py-2 ml-auto"
+                      style={{ opacity: savingCycle ? 0.6 : 1 }}
+                    >
+                      <Text className="text-sm font-semibold text-white">Salvar</Text>
+                    </PressableScale>
+                    <PressableScale onPress={cancelCycleEdit} className="px-1 py-2">
+                      <Text className="text-sm font-medium text-muted">Cancelar</Text>
+                    </PressableScale>
+                  </View>
+                ) : (
+                  <View className="flex-row items-center gap-2">
+                    <Text
+                      className="text-2xl font-bold text-foreground"
+                      style={{ fontVariant: ["tabular-nums"] }}
+                    >
+                      {cycleStats?.estimated ?? 28} dias
+                    </Text>
+                    <PressableScale onPress={() => setEditingCycle(true)} hitSlop={10}>
+                      <Pencil size={16} color="#9CA3AF" />
+                    </PressableScale>
+                  </View>
+                )}
                 <View className="flex-row items-center gap-3">
                   <View className="flex-row gap-1" style={{ width: 72 }}>
                     {Array.from({ length: cycleStats?.required ?? 3 }, (_, i) => (
@@ -304,9 +385,31 @@ export default function SettingsScreen() {
                     {cycleStats?.samples ?? 0} de {cycleStats?.required ?? 3} ciclos completos
                   </Text>
                 </View>
-                <Text className="text-sm text-muted">
-                  Estimativa inicial. A média real aparece após {cycleStats?.required ?? 3} ciclos.
-                </Text>
+                {(!estimateNoteDismissed || estimateNoteOpen) && (
+                  <Animated.View
+                    entering={FadeInDown.duration(200)}
+                    className="flex-row gap-2.5 rounded-xl p-3 border border-border"
+                    style={{ backgroundColor: "#F9FAFB" }}
+                  >
+                    <Info size={16} color="#6B7280" style={{ marginTop: 2, flexShrink: 0 }} />
+                    <Text className="text-sm text-foreground-secondary flex-1">
+                      Este valor é só uma estimativa. Ajuste se souber a duração do seu ciclo ou se
+                      digitou errado. Depois de {cycleStats?.required ?? 3} ciclos completos, o app
+                      calcula a duração real pelos seus registros e passa a usá-la no lugar dela.
+                    </Text>
+                    <PressableScale
+                      onPress={async () => {
+                        await dismissHint("cycleEstimateNote");
+                        setEstimateNoteDismissed(true);
+                        setEstimateNoteOpen(false);
+                      }}
+                      hitSlop={10}
+                      className="self-start"
+                    >
+                      <X size={16} color="#9CA3AF" />
+                    </PressableScale>
+                  </Animated.View>
+                )}
               </>
             )}
 
