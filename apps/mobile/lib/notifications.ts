@@ -235,3 +235,7 @@ export async function schedulePeriodReminders(): Promise<ScheduleResult> {
 export async function disablePeriodReminders() {
   await cancelPeriodReminders();
 }
+
+export async function cancelAllReminders() {
+  await Notifications.cancelAllScheduledNotificationsAsync();
+}

@@ -18,3 +18,7 @@ export async function dismissHint(hint: Hint) {
 export async function resetHint(hint: Hint) {
   await AsyncStorage.removeItem(HINT_KEYS[hint]);
 }
+
+export async function clearHints() {
+  for (const key of Object.values(HINT_KEYS)) await AsyncStorage.removeItem(key);
+}

@@ -18,3 +18,8 @@ export async function getPeriodRemindersEnabled(): Promise<boolean> {
 export async function setPeriodRemindersEnabled(enabled: boolean) {
   await AsyncStorage.setItem(PERIOD_KEY, enabled ? "1" : "0");
 }
+
+export async function clearNotificationPrefs() {
+  await AsyncStorage.removeItem(KEY);
+  await AsyncStorage.removeItem(PERIOD_KEY);
+}

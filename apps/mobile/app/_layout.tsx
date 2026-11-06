@@ -43,7 +43,7 @@ function RootNavigation() {
 
   useEffect(() => {
     setUnauthorizedHandler(async () => {
-      await logout();
+      await logout({ keepLocalData: true });
       toast.info("Sua sessão expirou. Entre novamente.");
     });
     return () => setUnauthorizedHandler(null);

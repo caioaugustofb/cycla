@@ -1,6 +1,9 @@
 import { createContext, useContext, useEffect, useState, ReactNode } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { API_BASE, isTokenExpired } from "@/lib/api";
+import { clearHints } from "@/lib/hints";
+import { clearNotificationPrefs } from "@/lib/notification-prefs";
+import { cancelAllReminders } from "@/lib/notifications";
 
 type User = { id: string; name: string; email: string };
 
@@ -11,7 +14,7 @@ type AuthContextType = {
   login: (email: string, password: string) => Promise<{ error?: string }>;
   register: (name: string, email: string, password: string) => Promise<{ error?: string }>;
   finalizeLogin: () => Promise<void>;
-  logout: () => Promise<void>;
+  logout: (options?: { keepLocalData?: boolean }) => Promise<void>;
 };
 
 const AuthContext = createContext<AuthContextType | null>(null);
@@ -97,9 +100,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }
 
-  async function logout() {
+  async function logout({ keepLocalData = false } = {}) {
     await AsyncStorage.removeItem("@cycla:token");
     await AsyncStorage.removeItem("@cycla:user");
+    if (!keepLocalData) {
+      await clearHints();
+      await clearNotificationPrefs();
+      await cancelAllReminders();
+    }
     setToken(null);
     setUser(null);
   }
