@@ -48,7 +48,8 @@ const PHASE_INFO: Record<CyclePhase, { name: string; energy: string; description
   },
 };
 
-const LUTEAL_LENGTH = 14;
+const LUTEAL_LENGTH = 13;
+const OVULATORY_LENGTH = 3;
 
 interface PhaseBounds {
   menstrualEnd: number;
@@ -57,14 +58,14 @@ interface PhaseBounds {
   cycleEnd: number;
 }
 
-// A fase lútea varia pouco (~14 dias); quem absorve a diferença entre ciclos é a folicular.
+// A lútea varia pouco (~13 dias após a ovulação); quem absorve a diferença entre ciclos é a folicular.
+// A ovulatória (2 dias antes até a ovulação) nunca encosta na menstruação; a folicular pode ficar sem dias.
 function phaseBounds(cycleLength: number, periodLength: number): PhaseBounds {
-  const ovulationDay = cycleLength - LUTEAL_LENGTH;
-  const ovulatoryStart = Math.max(ovulationDay - 1, periodLength + 1);
+  const ovulationDay = Math.max(cycleLength - LUTEAL_LENGTH, periodLength + OVULATORY_LENGTH);
   return {
     menstrualEnd: periodLength,
-    follicularEnd: ovulatoryStart - 1,
-    ovulatoryEnd: Math.max(ovulationDay + 2, ovulatoryStart),
+    follicularEnd: ovulationDay - OVULATORY_LENGTH,
+    ovulatoryEnd: ovulationDay,
     cycleEnd: cycleLength,
   };
 }
