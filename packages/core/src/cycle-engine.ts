@@ -6,6 +6,7 @@ export interface CycleStatus {
   currentDay: number;
   phase: CyclePhase;
   phaseDay: number;
+  /** Dias depois de hoje: 0 = último dia da fase. */
   daysLeftInPhase: number;
   nextPeriodDate: Date;
   /** true quando o ciclo passou da duração prevista sem um novo registro. */
@@ -156,8 +157,23 @@ export function calculateCycleStatus(
 
 const MIN_REASONABLE_CYCLE = 15;
 const MAX_REASONABLE_CYCLE = 60;
+export const MAX_REASONABLE_PERIOD = 15;
 const MAX_CYCLES_CONSIDERED = 6;
 export const MIN_CYCLE_SAMPLES = 3;
+// FIGO: diferença de até 7 dias entre o ciclo mais curto e o mais longo é considerada regular.
+export const REGULAR_VARIATION_DAYS = 7;
+
+export interface CycleRecord {
+  startDate: Date | string;
+  endDate?: Date | string | null;
+  periodExtension?: number;
+}
+
+export interface PastCycle {
+  startDate: string;
+  length: number;
+  periodLength: number | null;
+}
 
 export interface CycleLengthStats {
   samples: number;
@@ -166,30 +182,104 @@ export interface CycleLengthStats {
   max: number | null;
 }
 
-// Intervalos fora da faixa razoável indicam registro perdido, não um ciclo real.
-export function cycleLengthStats(startDates: (Date | string)[]): CycleLengthStats {
-  const days = startDates
-    .map((d) => {
-      const x = new Date(d);
-      return Date.UTC(x.getUTCFullYear(), x.getUTCMonth(), x.getUTCDate());
-    })
-    .sort((a, b) => b - a);
+export interface PeriodLengthStats {
+  samples: number;
+  average: number | null;
+}
 
-  const gaps: number[] = [];
-  for (let i=0; i < days.length - 1 && gaps.length < MAX_CYCLES_CONSIDERED; i++) {
-    const gap = Math.round((days[i] - days[i + 1]) / 86400000);
-    if (gap >= MIN_REASONABLE_CYCLE && gap <= MAX_REASONABLE_CYCLE) gaps.push(gap);
+export interface RegularityStats {
+  cycles: PastCycle[];
+  cycleLength: CycleLengthStats;
+  periodLength: PeriodLengthStats;
+  variation: number | null;
+}
+
+function utcDay(date: Date | string): number {
+  const x = new Date(date);
+  return Date.UTC(x.getUTCFullYear(), x.getUTCMonth(), x.getUTCDate());
+}
+
+function periodDays(start: number, end: number | null): number | null {
+  if (end === null) return null;
+  const days = Math.round((end - start) / 86400000) + 1;
+  return days >= 1 && days <= MAX_REASONABLE_PERIOD ? days : null;
+}
+
+export function periodLengthBetween(startDate: Date | string, endDate: Date | string): number | null {
+  return periodDays(utcDay(startDate), utcDay(endDate));
+}
+
+// Sem fim confirmado, vale a duração do perfil mais os dias em que ela disse que ainda estava menstruada.
+export function effectivePeriodLength(record: CycleRecord, profileLength: number): number {
+  const confirmed = record.endDate ? periodLengthBetween(record.startDate, record.endDate) : null;
+  return confirmed ?? Math.min(profileLength + (record.periodExtension ?? 0), MAX_REASONABLE_PERIOD);
+}
+
+function mean(values: number[]): number {
+  return Math.round(values.reduce((a, b) => a + b, 0) / values.length);
+}
+
+// Do mais recente para o mais antigo. Intervalos fora da faixa razoável indicam registro perdido, não um ciclo real.
+export function pastCycles(records: CycleRecord[]): PastCycle[] {
+  const days = records
+    .map((r) => ({ start: utcDay(r.startDate), end: r.endDate ? utcDay(r.endDate) : null }))
+    .sort((a, b) => b.start - a.start);
+
+  const cycles: PastCycle[] = [];
+  for (let i = 1; i < days.length && cycles.length < MAX_CYCLES_CONSIDERED; i++) {
+    const { start, end } = days[i];
+    const length = Math.round((days[i - 1].start - start) / 86400000);
+    if (length < MIN_REASONABLE_CYCLE || length > MAX_REASONABLE_CYCLE) continue;
+    cycles.push({
+      startDate: new Date(start).toISOString(),
+      length,
+      periodLength: periodDays(start, end),
+    });
   }
+  return cycles;
+}
 
-  if (gaps.length < MIN_CYCLE_SAMPLES) {
-    return { samples: gaps.length, average: null, min: null, max: null };
+function lengthStats(lengths: number[]): CycleLengthStats {
+  if (lengths.length < MIN_CYCLE_SAMPLES) {
+    return { samples: lengths.length, average: null, min: null, max: null };
   }
 
   return {
-    samples: gaps.length,
-    average: Math.round(gaps.reduce((a, b) => a + b, 0) / gaps.length),
-    min: Math.min(...gaps),
-    max: Math.max(...gaps),
+    samples: lengths.length,
+    average: mean(lengths),
+    min: Math.min(...lengths),
+    max: Math.max(...lengths),
+  };
+}
+
+export function cycleLengthStats(startDates: (Date | string)[]): CycleLengthStats {
+  return lengthStats(pastCycles(startDates.map((startDate) => ({ startDate }))).map((c) => c.length));
+}
+
+// Inclui o ciclo atual: a menstruação dele pode já ter terminado mesmo com o ciclo em andamento.
+export function periodLengthStats(records: CycleRecord[]): PeriodLengthStats {
+  const lengths = records
+    .map((r) => ({ start: utcDay(r.startDate), end: r.endDate ? utcDay(r.endDate) : null }))
+    .sort((a, b) => b.start - a.start)
+    .map((d) => periodDays(d.start, d.end))
+    .filter((days): days is number => days !== null)
+    .slice(0, MAX_CYCLES_CONSIDERED);
+
+  if (lengths.length < MIN_CYCLE_SAMPLES) return { samples: lengths.length, average: null };
+  return { samples: lengths.length, average: mean(lengths) };
+}
+
+export function regularityStats(records: CycleRecord[]): RegularityStats {
+  const cycles = pastCycles(records);
+  const cycleLength = lengthStats(cycles.map((c) => c.length));
+  return {
+    cycles,
+    cycleLength,
+    periodLength: periodLengthStats(records),
+    variation:
+      cycleLength.min !== null && cycleLength.max !== null
+        ? cycleLength.max - cycleLength.min
+        : null,
   };
 }
 

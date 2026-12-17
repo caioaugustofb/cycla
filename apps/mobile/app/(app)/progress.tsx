@@ -5,6 +5,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { useFocusEffect, useRouter } from "expo-router";
 import { Smile, Zap, Activity, Repeat, ChevronRight } from "lucide-react-native";
 import { PressableScale } from "@/components/PressableScale";
+import { CycleRegularity, type Regularity } from "@/components/progress/CycleRegularity";
 import Animated, { FadeInDown } from "react-native-reanimated";
 import { apiFetch } from "@/lib/api";
 import type { CyclePhase, CycleStatus } from "@cycla/core";
@@ -143,21 +144,25 @@ export default function ProgressScreen() {
   const [logs, setLogs] = useState<RawLog[]>([]);
   const [status, setStatus] = useState<CycleStatus | null>(null);
   const [habits, setHabits] = useState<Habit[]>([]);
+  const [regularity, setRegularity] = useState<Regularity | null>(null);
   const [loading, setLoading] = useState(true);
   const [animKey, setAnimKey] = useState(0);
   const firstFocus = useRef(true);
 
   const load = useCallback(async () => {
     try {
-      const [progressRes, statusRes] = await Promise.all([
+      const [progressRes, statusRes, regularityRes] = await Promise.all([
         apiFetch("/api/progress"),
         apiFetch("/api/cycle/status"),
+        apiFetch("/api/cycle/regularity"),
       ]);
 
       if (progressRes.ok) {
         const progressLogs: RawLog[] = await progressRes.json();
         setLogs(progressLogs);
       }
+
+      setRegularity(regularityRes.ok ? await regularityRes.json() : null);
 
       if (statusRes.ok) {
         const cycleStatus: CycleStatus = await statusRes.json();
@@ -310,10 +315,19 @@ export default function ProgressScreen() {
           )}
         </Animated.View>
 
+        {regularity && (
+          <Animated.View
+            key={`regularity-${animKey}`}
+            entering={FadeInDown.delay(150).duration(250)}
+          >
+            <CycleRegularity regularity={regularity} />
+          </Animated.View>
+        )}
+
         {hasData && (
           <Animated.View
             key={`records-${animKey}`}
-            entering={FadeInDown.delay(150).duration(250)}
+            entering={FadeInDown.delay(200).duration(250)}
             className="bg-white rounded-2xl p-4 border border-border gap-3"
           >
             <Text className="text-lg font-semibold text-foreground">
