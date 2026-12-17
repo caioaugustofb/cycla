@@ -6,6 +6,7 @@ import {
   cycleLengthStats,
   effectivePeriodLength,
   isHormonalContraceptive,
+  periodLengthStats,
   DEFAULT_PERIOD_LENGTH,
   MAX_REASONABLE_PERIOD,
   MIN_CYCLE_SAMPLES,
@@ -36,7 +37,9 @@ export async function GET() {
   const stats = cycleLengthStats(cycles.map((c) => c.startDate));
   const cycleLength = stats.average ?? estimated;
 
-  const periodLength = dbUser?.periodLength ?? DEFAULT_PERIOD_LENGTH;
+  // Com 3 menstruações confirmadas, a média delas substitui o valor do perfil.
+  const periodLength =
+    periodLengthStats(cycles).average ?? dbUser?.periodLength ?? DEFAULT_PERIOD_LENGTH;
   const currentPeriodLength = effectivePeriodLength(current, periodLength);
   const status = calculateCycleStatus(current.startDate, cycleLength, new Date(), currentPeriodLength);
 

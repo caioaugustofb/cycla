@@ -4,10 +4,12 @@ import {
   calculateCycleStatus,
   averageCycleLength,
   effectivePeriodLength,
+  periodLengthStats,
   DEFAULT_PERIOD_LENGTH,
   MAX_REASONABLE_PERIOD,
   REMINDER_HOURS,
   type CyclePhase,
+  type CycleRecord,
   type ReminderPeriod,
 } from "@cycla/core";
 import { apiFetch } from "./api";
@@ -78,12 +80,14 @@ async function cancelExerciseReminders() {
 
 type Preferences = { periodLength: number; reminderPeriod: ReminderPeriod | null };
 
-async function loadPreferences(): Promise<Preferences> {
+// Mesma regra do /api/cycle/status: a média das menstruações confirmadas vence o valor do perfil.
+async function loadPreferences(cycles: CycleRecord[]): Promise<Preferences> {
+  const average = periodLengthStats(cycles).average;
   const res = await apiFetch("/api/settings");
-  if (!res.ok) return { periodLength: DEFAULT_PERIOD_LENGTH, reminderPeriod: null };
+  if (!res.ok) return { periodLength: average ?? DEFAULT_PERIOD_LENGTH, reminderPeriod: null };
   const data = await res.json();
   return {
-    periodLength: data.periodLength ?? DEFAULT_PERIOD_LENGTH,
+    periodLength: average ?? data.periodLength ?? DEFAULT_PERIOD_LENGTH,
     reminderPeriod: data.reminderPeriod ?? null,
   };
 }
@@ -120,7 +124,8 @@ export async function scheduleExerciseReminders(): Promise<ScheduleResult> {
     cycles.map((c: { startDate: string }) => c.startDate),
     cycleLength ?? 28,
   );
-  const { periodLength, reminderPeriod } = await loadPreferences();
+  const { periodLength, reminderPeriod } = await loadPreferences(cycles);
+  const currentPeriodLength = effectivePeriodLength(cycles[0], periodLength);
 
   await cancelExerciseReminders();
 
@@ -133,7 +138,7 @@ export async function scheduleExerciseReminders(): Promise<ScheduleResult> {
     day.setDate(now.getDate() + d);
     day.setHours(0, 0, 0, 0);
 
-    const phase = calculateCycleStatus(startDate, length, day, periodLength).phase;
+    const phase = calculateCycleStatus(startDate, length, day, currentPeriodLength).phase;
 
     for (const t of exerciseTimes(phase, reminderPeriod)) {
       const fireAt = new Date(day);
@@ -234,7 +239,7 @@ export async function schedulePeriodReminders(): Promise<ScheduleResult> {
   }
 
   const current = cycles[0];
-  const { periodLength } = await loadPreferences();
+  const { periodLength } = await loadPreferences(cycles);
   const periodDays = effectivePeriodLength(current, periodLength);
 
   if (!current.endDate && periodDays < MAX_REASONABLE_PERIOD) {

@@ -100,7 +100,7 @@ function getPhaseForDate(
   d.setHours(0, 0, 0, 0);
   const diff = Math.floor((d.getTime() - start.getTime()) / msPerDay);
   if (diff < 0) return null;
-  // O ciclo atual usa a menstruação confirmada ou esticada; os previstos usam a do perfil.
+  // O ciclo atual usa a menstruação confirmada ou esticada; os previstos usam a média ou a do perfil.
   return phaseForCycleDay(
     (diff % cycleLength) + 1,
     diff < cycleLength ? currentPeriodLength : periodLength,
@@ -579,7 +579,7 @@ export default function TrackingScreen() {
     setCycleToEdit(null);
     if (res.ok) {
       toast.success(
-        endDate ? "Duração da menstruação atualizada." : "Voltou para a duração do perfil.",
+        endDate ? "Duração da menstruação atualizada." : "Voltou para a duração prevista.",
       );
       load();
       refreshPeriodReminders();

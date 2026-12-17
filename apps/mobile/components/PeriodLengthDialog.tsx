@@ -174,7 +174,7 @@ export function PeriodLengthDialog({
           {customized && (
             <PressableScale onPress={onReset} disabled={saving} className="mt-4 py-1">
               <Text className="text-sm font-medium text-muted">
-                Usar a duração do perfil
+                Usar a duração prevista
               </Text>
             </PressableScale>
           )}
