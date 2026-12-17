@@ -6,6 +6,7 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
 import * as SplashScreen from "expo-splash-screen";
+import * as Notifications from "expo-notifications";
 import { useFonts } from "expo-font";
 import { FONT_ASSETS } from "@/lib/fonts";
 import { AuthProvider, useAuth } from "@/context/AuthContext";
@@ -18,6 +19,7 @@ import {
   getPeriodRemindersEnabled,
 } from "@/lib/notification-prefs";
 import {
+  isPeriodEndResponse,
   scheduleExerciseReminders,
   schedulePeriodReminders,
 } from "@/lib/notifications";
@@ -32,6 +34,7 @@ function RootNavigation() {
   const [splashComplete, setSplashComplete] = useState(false);
   const [minElapsed, setMinElapsed] = useState(false);
   const [greetingDone, setGreetingDone] = useState(false);
+  const lastResponse = Notifications.useLastNotificationResponse();
   const firstName = user?.name?.split(" ")[0] ?? "";
   const ready = !isLoading && minElapsed;
   const showGreeting = ready && !!user && !greetingDone;
@@ -58,6 +61,16 @@ function RootNavigation() {
       if (on) schedulePeriodReminders();
     });
   }, [user]);
+
+  // O parâmetro muda a cada toque para a Home recarregar mesmo se já estiver aberta.
+  useEffect(() => {
+    if (!user || !lastResponse || !isPeriodEndResponse(lastResponse)) return;
+    Notifications.clearLastNotificationResponseAsync();
+    router.navigate({
+      pathname: "/(app)/dashboard",
+      params: { periodEndCheck: String(Date.now()) },
+    });
+  }, [user, lastResponse]);
 
   useEffect(() => {
     if (isLoading) return;

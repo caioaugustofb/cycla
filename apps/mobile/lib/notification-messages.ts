@@ -36,7 +36,7 @@ export function pickMessage(phase: CyclePhase, lastBody?: string): NotificationM
   return list[Math.floor(Math.random() * list.length)];
 }
 
-export type PeriodReminderKind = "approaching" | "tomorrow";
+export type PeriodReminderKind = "approaching" | "tomorrow" | "end" | "endFollowUp";
 
 export const PERIOD_MESSAGES: Record<PeriodReminderKind, NotificationMessage[]> = {
   approaching: [
@@ -65,6 +65,30 @@ export const PERIOD_MESSAGES: Record<PeriodReminderKind, NotificationMessage[]> 
     {
       title: "🌙 É amanhã",
       body: "Pela sua previsão, sua menstruação começa amanhã. Lembre de registrar aqui quando ela chegar.",
+    },
+  ],
+  end: [
+    {
+      title: "Ainda menstruada?",
+      body: "Pela sua previsão, hoje é o último dia. Toque para contar se ainda está menstruada.",
+    },
+    {
+      title: "Já acabou?",
+      body: "Hoje seria o último dia da sua menstruação. Toque para avisar se ainda está menstruada.",
+    },
+    {
+      title: "Como está hoje?",
+      body: "Pela previsão, sua menstruação termina hoje. Toque para contar se ainda está menstruada e o app ajusta para você.",
+    },
+  ],
+  endFollowUp: [
+    {
+      title: "Sua menstruação já acabou?",
+      body: "Pela previsão, ela terminou ontem. Toque para confirmar ou avisar se ainda está menstruada.",
+    },
+    {
+      title: "Sua menstruação já acabou?",
+      body: "Ontem era o último dia previsto. Toque para contar como está hoje e o app ajusta suas fases.",
     },
   ],
 };

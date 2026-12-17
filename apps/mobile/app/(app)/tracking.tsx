@@ -24,10 +24,19 @@ import Animated, {
 import Swipeable, {
   type SwipeableMethods,
 } from "react-native-gesture-handler/ReanimatedSwipeable";
-import { cycleLengthStats, phaseForCycleDay, DEFAULT_PERIOD_LENGTH } from "@cycla/core";
+import {
+  cycleLengthStats,
+  effectivePeriodLength,
+  periodLengthBetween,
+  phaseForCycleDay,
+  DEFAULT_PERIOD_LENGTH,
+  MAX_REASONABLE_PERIOD,
+} from "@cycla/core";
 import { apiFetch } from "@/lib/api";
 import { PressableScale } from "@/components/PressableScale";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { PeriodLengthDialog } from "@/components/PeriodLengthDialog";
+import { refreshPeriodReminders } from "@/lib/notifications";
 import { useToast } from "@/components/Toast";
 
 type CyclePhase = "menstrual" | "follicular" | "ovulatory" | "luteal";
@@ -35,6 +44,8 @@ type CyclePhase = "menstrual" | "follicular" | "ovulatory" | "luteal";
 type Cycle = {
   id: string;
   startDate: string;
+  endDate: string | null;
+  periodExtension: number;
   cycleLength: number;
 };
 
@@ -76,6 +87,7 @@ function getPhaseForDate(
   lastPeriodDate: Date,
   cycleLength: number,
   periodLength: number,
+  currentPeriodLength: number,
 ): CyclePhase | null {
   const msPerDay = 1000 * 60 * 60 * 24;
   // startDate vem como meia-noite UTC; setHours() usaria o fuso local e perderia um dia em UTC-3.
@@ -88,7 +100,12 @@ function getPhaseForDate(
   d.setHours(0, 0, 0, 0);
   const diff = Math.floor((d.getTime() - start.getTime()) / msPerDay);
   if (diff < 0) return null;
-  return phaseForCycleDay((diff % cycleLength) + 1, periodLength, cycleLength);
+  // O ciclo atual usa a menstruação confirmada ou esticada; os previstos usam a do perfil.
+  return phaseForCycleDay(
+    (diff % cycleLength) + 1,
+    diff < cycleLength ? currentPeriodLength : periodLength,
+    cycleLength,
+  );
 }
 
 function isToday(date: Date): boolean {
@@ -137,6 +154,25 @@ function cycleDuration(current: Cycle, newer: Cycle | undefined): string {
   return `${days} dias`;
 }
 
+// A menstruação não pode terminar no futuro nem passar do início do ciclo seguinte.
+function maxPeriodLength(current: Cycle, newer: Cycle | undefined): number {
+  const start = new Date(current.startDate).getTime();
+  const today = new Date();
+  const limit = newer
+    ? (new Date(newer.startDate).getTime() - start) / 86400000
+    : (Date.UTC(today.getFullYear(), today.getMonth(), today.getDate()) - start) / 86400000 + 1;
+  return Math.max(1, Math.min(MAX_REASONABLE_PERIOD, Math.round(limit)));
+}
+
+function periodEndDate(startDate: string, days: number) {
+  const start = new Date(startDate);
+  return new Date(
+    Date.UTC(start.getUTCFullYear(), start.getUTCMonth(), start.getUTCDate() + days - 1),
+  )
+    .toISOString()
+    .slice(0, 10);
+}
+
 function DeleteAction({
   translation,
   onPress,
@@ -167,14 +203,17 @@ function CycleHistoryItem({
   cycle,
   duration,
   isCurrent,
+  onEdit,
   onDelete,
 }: {
   cycle: Cycle;
   duration: string;
   isCurrent: boolean;
+  onEdit: () => void;
   onDelete: () => void;
 }) {
   const swipeRef = useRef<SwipeableMethods>(null);
+  const periodDays = cycle.endDate ? periodLengthBetween(cycle.startDate, cycle.endDate) : null;
 
   return (
     <Swipeable
@@ -193,7 +232,10 @@ function CycleHistoryItem({
       )}
       containerStyle={{ borderRadius: 16 }}
     >
-      <View className="bg-surface-card rounded-2xl px-4 py-4 border border-border flex-row items-center justify-between">
+      <PressableScale
+        onPress={onEdit}
+        className="bg-surface-card rounded-2xl px-4 py-4 border border-border flex-row items-center justify-between"
+      >
         <View className="flex-row items-center gap-3 flex-1 mr-3">
           <View className="bg-accent-light p-2 rounded-xl">
             <CalendarDays size={20} color="#7C6FCD" />
@@ -203,7 +245,9 @@ function CycleHistoryItem({
               {formatDate(cycle.startDate)}
             </Text>
             <Text className="text-sm text-muted mt-0.5">
-              Início da menstruação
+              {periodDays !== null
+                ? `Menstruação de ${periodDays} ${periodDays === 1 ? "dia" : "dias"}`
+                : "Início da menstruação"}
             </Text>
           </View>
         </View>
@@ -215,7 +259,7 @@ function CycleHistoryItem({
             <Text className="text-sm text-muted mt-0.5">Ciclo atual</Text>
           )}
         </View>
-      </View>
+      </PressableScale>
     </Swipeable>
   );
 }
@@ -234,12 +278,14 @@ function MonthlyCalendar({
   month,
   cycles,
   periodLength,
+  currentPeriodLength,
   cycleLength,
 }: {
   year: number;
   month: number;
   cycles: Cycle[];
   periodLength: number;
+  currentPeriodLength: number;
   cycleLength: number;
 }) {
   const latest = cycles[0];
@@ -275,7 +321,7 @@ function MonthlyCalendar({
           {days.slice(rowIdx * 7, rowIdx * 7 + 7).map((day, colIdx) => {
             if (!day) return <View key={colIdx} style={{ flex: 1 }} />;
             const phase = lastPeriodDate
-              ? getPhaseForDate(day, lastPeriodDate, cycleLength, periodLength)
+              ? getPhaseForDate(day, lastPeriodDate, cycleLength, periodLength, currentPeriodLength)
               : null;
             const today = isToday(day);
             return (
@@ -320,11 +366,13 @@ function WeeklyCalendar({
   weekStart,
   cycles,
   periodLength,
+  currentPeriodLength,
   cycleLength,
 }: {
   weekStart: Date;
   cycles: Cycle[];
   periodLength: number;
+  currentPeriodLength: number;
   cycleLength: number;
 }) {
   const latest = cycles[0];
@@ -341,7 +389,7 @@ function WeeklyCalendar({
     <View style={{ flexDirection: "row", gap: 6 }}>
       {days.map((day, i) => {
         const phase = lastPeriodDate
-          ? getPhaseForDate(day, lastPeriodDate, cycleLength, periodLength)
+          ? getPhaseForDate(day, lastPeriodDate, cycleLength, periodLength, currentPeriodLength)
           : null;
         const today = isToday(day);
         return (
@@ -396,7 +444,10 @@ export default function TrackingScreen() {
   const toast = useToast();
   const [cycles, setCycles] = useState<Cycle[]>([]);
   const [periodLength, setPeriodLength] = useState(DEFAULT_PERIOD_LENGTH);
+  const [currentPeriodLength, setCurrentPeriodLength] = useState(DEFAULT_PERIOD_LENGTH);
   const [calendarCycleLength, setCalendarCycleLength] = useState(28);
+  const [cycleToEdit, setCycleToEdit] = useState<{ cycle: Cycle; newer?: Cycle } | null>(null);
+  const [savingPeriod, setSavingPeriod] = useState(false);
   const [cycleToDelete, setCycleToDelete] = useState<Cycle | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -418,6 +469,7 @@ export default function TrackingScreen() {
       const status = await statusRes.json();
       setCalendarCycleLength(status.cycleLength);
       setPeriodLength(status.periodLength ?? DEFAULT_PERIOD_LENGTH);
+      setCurrentPeriodLength(status.currentPeriodLength ?? DEFAULT_PERIOD_LENGTH);
     }
     setLoading(false);
   }, []);
@@ -513,6 +565,27 @@ export default function TrackingScreen() {
     setDate("");
     setShowForm(false);
     load();
+    refreshPeriodReminders();
+  }
+
+  async function savePeriodEnd(endDate: string | null) {
+    if (!cycleToEdit) return;
+    setSavingPeriod(true);
+    const res = await apiFetch(`/api/cycle/${cycleToEdit.cycle.id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ endDate }),
+    });
+    setSavingPeriod(false);
+    setCycleToEdit(null);
+    if (res.ok) {
+      toast.success(
+        endDate ? "Duração da menstruação atualizada." : "Voltou para a duração do perfil.",
+      );
+      load();
+      refreshPeriodReminders();
+    } else {
+      toast.error("Não foi possível salvar. Tente novamente.");
+    }
   }
 
   async function handleDelete() {
@@ -526,6 +599,7 @@ export default function TrackingScreen() {
     if (res.ok) {
       toast.success("Ciclo excluído.");
       load();
+      refreshPeriodReminders();
     } else {
       toast.error("Não foi possível excluir. Tente novamente.");
     }
@@ -656,6 +730,7 @@ export default function TrackingScreen() {
               month={currentDate.getMonth()}
               cycles={cycles}
               periodLength={periodLength}
+              currentPeriodLength={currentPeriodLength}
               cycleLength={calendarCycleLength}
             />
           ) : (
@@ -663,6 +738,7 @@ export default function TrackingScreen() {
               weekStart={weekStart}
               cycles={cycles}
               periodLength={periodLength}
+              currentPeriodLength={currentPeriodLength}
               cycleLength={calendarCycleLength}
             />
           )}
@@ -742,7 +818,9 @@ export default function TrackingScreen() {
               <Text className="text-lg font-semibold text-foreground">
                 Histórico
               </Text>
-              <Text className="text-sm text-muted">Arraste para excluir</Text>
+              <Text className="text-sm text-muted">
+                Toque para ajustar, arraste para excluir
+              </Text>
             </View>
             {cycles.map((cycle, i) => (
               <Animated.View
@@ -753,6 +831,7 @@ export default function TrackingScreen() {
                   cycle={cycle}
                   duration={cycleDuration(cycle, cycles[i - 1])}
                   isCurrent={i === 0}
+                  onEdit={() => setCycleToEdit({ cycle, newer: cycles[i - 1] })}
                   onDelete={() => setCycleToDelete(cycle)}
                 />
               </Animated.View>
@@ -773,6 +852,23 @@ export default function TrackingScreen() {
         confirmLabel={deleting ? "Excluindo..." : "Excluir"}
         onConfirm={handleDelete}
         onCancel={() => setCycleToDelete(null)}
+      />
+
+      <PeriodLengthDialog
+        visible={cycleToEdit !== null}
+        subtitle={cycleToEdit ? `Ciclo iniciado em ${formatDate(cycleToEdit.cycle.startDate)}.` : ""}
+        initialDays={cycleToEdit ? effectivePeriodLength(cycleToEdit.cycle, periodLength) : periodLength}
+        maxDays={cycleToEdit ? maxPeriodLength(cycleToEdit.cycle, cycleToEdit.newer) : MAX_REASONABLE_PERIOD}
+        customized={
+          cycleToEdit != null &&
+          (cycleToEdit.cycle.endDate != null || cycleToEdit.cycle.periodExtension > 0)
+        }
+        saving={savingPeriod}
+        onSave={(days) =>
+          cycleToEdit && savePeriodEnd(periodEndDate(cycleToEdit.cycle.startDate, days))
+        }
+        onReset={() => savePeriodEnd(null)}
+        onClose={() => setCycleToEdit(null)}
       />
     </SafeAreaView>
   );
