@@ -1,4 +1,4 @@
-import { useState, useCallback, useRef } from "react";
+import { useState, useCallback, useRef, useEffect } from "react";
 import {
   View,
   Image,
@@ -7,10 +7,11 @@ import {
 } from "react-native";
 import { Text } from "@/components/ui/Text";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { CalendarDays, Zap, Timer, Check, Sparkles, Info, X } from "lucide-react-native";
-import { useRouter, useFocusEffect } from "expo-router";
+import { CalendarDays, Zap, Timer, Check, Sparkles, Info, X, Droplet } from "lucide-react-native";
+import { useRouter, useFocusEffect, useLocalSearchParams } from "expo-router";
 import Animated, {
   FadeInDown,
+  FadeOut,
   useSharedValue,
   useAnimatedStyle,
   withTiming,
@@ -22,6 +23,7 @@ import { PressableScale } from "@/components/PressableScale";
 import { useToast } from "@/components/Toast";
 import { PeriodDatePicker } from "@/components/PeriodDatePicker";
 import { isHintDismissed, dismissHint } from "@/lib/hints";
+import { refreshPeriodReminders } from "@/lib/notifications";
 
 const PHASE_IMAGES: Record<CyclePhase, ReturnType<typeof require>> = {
   menstrual: require("../../assets/phases/fase-menstrual.png"),
@@ -65,7 +67,22 @@ const SYMPTOM_OPTIONS = [
 type DashboardStatus = CycleStatus & {
   cycleRegularity: "regular" | "irregular" | null;
   usesHormonalContraceptive: boolean;
+  currentCycleId: string;
+  currentPeriodLength: number;
+  askPeriodEnd: "lastDay" | "dayAfter" | null;
+  canExtendPeriod: boolean;
 };
+
+type PeriodAnswer = "endsToday" | "endedYesterday" | "ongoing";
+
+// toISOString() converteria para UTC e viraria o dia seguinte após as 21h em UTC-3.
+function toLocalIsoDate(date: Date) {
+  return [
+    date.getFullYear(),
+    String(date.getMonth() + 1).padStart(2, "0"),
+    String(date.getDate()).padStart(2, "0"),
+  ].join("-");
+}
 
 type DailyLog = {
   mood: number | null;
@@ -99,6 +116,7 @@ export default function DashboardScreen() {
   const [loading, setLoading] = useState(true);
   const [noOnboarding, setNoOnboarding] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [answeringPeriod, setAnsweringPeriod] = useState(false);
   const [hormonalNoteDismissed, setHormonalNoteDismissed] = useState(false);
   const [hormonalNoteOpen, setHormonalNoteOpen] = useState(false);
   const scrollRef = useRef<ScrollView>(null);
@@ -148,6 +166,11 @@ export default function DashboardScreen() {
     }, [loadData]),
   );
 
+  const { periodEndCheck } = useLocalSearchParams<{ periodEndCheck?: string }>();
+  useEffect(() => {
+    if (periodEndCheck) loadData();
+  }, [periodEndCheck, loadData]);
+
   async function saveLog() {
     setSaving(true);
     const res = await apiFetch("/api/daily-log", {
@@ -173,20 +196,14 @@ export default function DashboardScreen() {
   }
 
   async function submitPeriod(date: Date) {
-    // toISOString() converteria para UTC e viraria o dia seguinte após as 21h em UTC-3.
-    const iso = [
-      date.getFullYear(),
-      String(date.getMonth() + 1).padStart(2, "0"),
-      String(date.getDate()).padStart(2, "0"),
-    ].join("-");
-
     const res = await apiFetch("/api/cycle", {
       method: "POST",
-      body: JSON.stringify({ startDate: iso }),
+      body: JSON.stringify({ startDate: toLocalIsoDate(date) }),
     });
 
     if (res.ok) {
       await loadData();
+      refreshPeriodReminders();
       toast.success("Menstruação registrada.");
     } else {
       toast.error("Não foi possível registrar. Tente novamente.");
@@ -195,6 +212,37 @@ export default function DashboardScreen() {
 
   function registerPeriod() {
     setPickerOpen(true);
+  }
+
+  async function answerPeriodEnd(answer: PeriodAnswer) {
+    if (!status) return;
+    const today = new Date();
+    const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
+
+    // "Ainda estou" estica até amanhã ser o último dia previsto, mesmo se o fim previsto já passou.
+    setAnsweringPeriod(true);
+    const res = await apiFetch(`/api/cycle/${status.currentCycleId}`, {
+      method: "PATCH",
+      body: JSON.stringify(
+        answer === "ongoing"
+          ? { extendPeriod: status.currentDay + 1 - status.currentPeriodLength }
+          : { endDate: toLocalIsoDate(answer === "endsToday" ? today : yesterday) },
+      ),
+    });
+    setAnsweringPeriod(false);
+
+    if (!res.ok) {
+      toast.error("Não foi possível salvar. Tente novamente.");
+      return;
+    }
+    const days = answer === "endsToday" ? status.currentDay : status.currentDay - 1;
+    toast.success(
+      answer === "ongoing"
+        ? "Combinado, pergunto de novo amanhã."
+        : `Menstruação de ${days} ${days === 1 ? "dia" : "dias"} anotada.`,
+    );
+    await loadData();
+    refreshPeriodReminders();
   }
 
   if (loading) {
@@ -244,6 +292,17 @@ export default function DashboardScreen() {
 
   const hasSelection =
     log.mood !== null || log.energy !== null || log.symptoms.length > 0;
+
+  // O botão em destaque é a resposta que confirma a previsão.
+  const expectedPeriodAnswer: PeriodAnswer =
+    status?.askPeriodEnd === "dayAfter" ? "endedYesterday" : "endsToday";
+  const periodEndOptions: { answer: PeriodAnswer; label: string }[] = [
+    ...(status && status.currentDay > 1
+      ? [{ answer: "endedYesterday" as const, label: "Já terminou" }]
+      : []),
+    { answer: "endsToday", label: "Termina hoje" },
+    { answer: "ongoing", label: "Ainda estou" },
+  ];
 
   return (
     <SafeAreaView edges={["top", "left", "right"]} className="flex-1 bg-surface">
@@ -351,10 +410,72 @@ export default function DashboardScreen() {
                     Dias restantes
                   </Text>
                   <Text className="text-base font-semibold text-foreground">
-                    {status.daysLeftInPhase} dias
+                    {status.daysLeftInPhase === 0
+                      ? "Último dia"
+                      : `${status.daysLeftInPhase} ${status.daysLeftInPhase === 1 ? "dia" : "dias"}`}
                   </Text>
                 </View>
               </View>
+            </View>
+            {status.canExtendPeriod && (
+              <PressableScale
+                onPress={() => answerPeriodEnd("ongoing")}
+                disabled={answeringPeriod}
+                hitSlop={10}
+                className="self-start"
+              >
+                <Text className="text-sm text-muted underline">Ainda estou menstruada</Text>
+              </PressableScale>
+            )}
+          </Animated.View>
+        )}
+
+        {status?.askPeriodEnd && (
+          <Animated.View
+            key={`period-end-${animKey}`}
+            entering={FadeInDown.delay(50).duration(250)}
+            exiting={FadeOut.duration(150)}
+            className="bg-white rounded-2xl p-4 gap-3 border border-border"
+          >
+            <View className="flex-row items-center gap-3">
+              <View
+                className="rounded-xl p-2"
+                style={{ backgroundColor: PHASE_ACCENT.menstrual.tint }}
+              >
+                <Droplet size={20} color={PHASE_ACCENT.menstrual.color} />
+              </View>
+              <View className="flex-1">
+                <Text className="text-base font-semibold text-foreground">
+                  {status.askPeriodEnd === "dayAfter"
+                    ? "Sua menstruação já acabou?"
+                    : "Ainda está menstruada?"}
+                </Text>
+                <Text className="text-sm text-muted mt-0.5">
+                  {status.askPeriodEnd === "dayAfter"
+                    ? `Pela previsão, ela terminou ontem, no ${status.currentPeriodLength}º dia.`
+                    : `Hoje é o ${status.currentDay}º dia da sua menstruação.`}
+                </Text>
+              </View>
+            </View>
+            <View className="gap-2">
+              {periodEndOptions.map(({ answer, label }) => {
+                const expected = answer === expectedPeriodAnswer;
+                return (
+                  <PressableScale
+                    key={answer}
+                    onPress={() => answerPeriodEnd(answer)}
+                    disabled={answeringPeriod}
+                    haptic={expected}
+                    className={`rounded-2xl py-3 items-center ${expected ? "bg-primary" : "border border-border"}`}
+                  >
+                    <Text
+                      className={`text-base font-semibold ${expected ? "text-white" : "text-primary"}`}
+                    >
+                      {label}
+                    </Text>
+                  </PressableScale>
+                );
+              })}
             </View>
           </Animated.View>
         )}
