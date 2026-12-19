@@ -35,3 +35,9 @@ jobs:
 
       - name: Lint api
         run: npm run lint -w cycla
+
+      - name: Lint mobile
+        run: npm run lint -w cycla-mobile
+
+      - name: Tests
+        run: npm test
