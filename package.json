@@ -4,7 +4,8 @@
   "workspaces": ["apps/*", "packages/*"],
   "scripts": {
     "api:dev": "npm run dev -w cycla",
-    "api:build": "npm run build -w cycla"
+    "api:build": "npm run build -w cycla",
+    "test": "npm run test --workspaces --if-present"
   },
   "devDependencies": {
     "tailwindcss": "^3.4.0"
