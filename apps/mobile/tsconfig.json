@@ -7,7 +7,8 @@
     "paths": {
       "@/*": [
         "./*"
-      ]
+      ],
+      "react-native-svg": ["./node_modules/react-native-svg"]
     }
   },
   "include": [
