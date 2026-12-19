@@ -1,7 +1,6 @@
 import { useEffect, useState, useCallback, useRef } from "react";
 import {
   View,
-  ScrollView,
   ActivityIndicator,
   Alert,
   Switch,
