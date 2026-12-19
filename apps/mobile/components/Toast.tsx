@@ -7,7 +7,6 @@ import {
   useState,
   ReactNode,
 } from "react";
-import { View } from "react-native";
 import { Text } from "@/components/ui/Text";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Animated, { FadeInUp, FadeOutUp } from "react-native-reanimated";

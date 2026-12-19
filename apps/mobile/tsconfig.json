@@ -3,11 +3,13 @@
   "compilerOptions": {
     "strict": true,
     "ignoreDeprecations": "6.0",
+    "types": ["jest"],
     "baseUrl": ".",
     "paths": {
       "@/*": [
         "./*"
-      ]
+      ],
+      "react-native-svg": ["./node_modules/react-native-svg"]
     }
   },
   "include": [

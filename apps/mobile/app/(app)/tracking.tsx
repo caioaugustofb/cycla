@@ -1,7 +1,6 @@
 import { useState, useCallback, useRef } from "react";
 import {
   View,
-  ScrollView,
   ActivityIndicator,
 } from "react-native";
 import { Text, TextInput } from "@/components/ui/Text";
